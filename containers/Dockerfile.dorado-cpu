@@ -1,0 +1,54 @@
+# ===========================================================================
+# Dorado CPU Container
+# ===========================================================================
+# Ubuntu base + Dorado binary for CPU-only basecalling.
+#
+# IMPORTANT: Oxford Nanopore does NOT publish a separate CPU-only build.
+# The single "linux-x64" binary is GPU-linked and bundles CUDA runtime libs.
+# However, it CAN run on CPU by passing --device cpu to the basecaller.
+# This container uses the same binary but does NOT require an NVIDIA GPU
+# at runtime (the CUDA libs are present but unused when --device cpu is set).
+#
+# For CPU-only AWS Batch instances (no GPU), this container works as-is.
+# The bundled CUDA libraries in lib/ are loaded but the actual inference
+# runs on CPU.
+#
+# Build:
+#   docker build -t dorado-cpu -f Dockerfile.dorado-cpu .
+# ===========================================================================
+
+FROM ubuntu:22.04
+
+ARG DORADO_VERSION=2.0.1
+
+LABEL maintainer="Xiandong Meng"
+LABEL description="Dorado basecaller (CPU mode) for ONT FAST5 basecalling pipeline"
+LABEL dorado_version="${DORADO_VERSION}"
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    wget \
+    curl \
+    tar \
+    ca-certificates \
+    libhdf5-dev \
+    zlib1g-dev \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Download and install Dorado from Oxford Nanopore CDN
+# Same binary as the GPU container — runs on CPU with --device cpu
+RUN wget -q "https://cdn.oxfordnanoportal.com/software/analysis/dorado-${DORADO_VERSION}-linux-x64.tar.gz" -O /tmp/dorado.tar.gz \
+    && tar -xzf /tmp/dorado.tar.gz -C /opt/ \
+    && ln -s /opt/dorado-${DORADO_VERSION}-linux-x64 /opt/dorado \
+    && ln -s /opt/dorado/bin/dorado /usr/local/bin/dorado \
+    && rm /tmp/dorado.tar.gz
+
+# Add Dorado lib/ to LD_LIBRARY_PATH so bundled CUDA/cuDNN libs are found
+# (needed even in CPU mode as the binary is dynamically linked against them)
+ENV LD_LIBRARY_PATH="/opt/dorado/lib:${LD_LIBRARY_PATH}"
+
+# Verify installation
+RUN dorado --version
+
+WORKDIR /data

@@ -1,0 +1,52 @@
+# ===========================================================================
+# Dorado GPU Container
+# ===========================================================================
+# Ubuntu base + Dorado binary (GPU build with bundled CUDA runtime libraries).
+# The Dorado archive ships its own CUDA/cuDNN libs in lib/, so the base image
+# only needs the NVIDIA driver runtime libraries (provided by nvidia-container-
+# toolkit at runtime, not baked into the image).
+#
+# Dorado binaries are distributed from Oxford Nanopore's CDN, NOT GitHub
+# releases (GitHub releases have no attached assets).
+#
+# Build:
+#   docker build -t dorado-gpu -f Dockerfile.dorado-gpu .
+#   # or with a specific Dorado version:
+#   docker build --build-arg DORADO_VERSION=2.0.1 -t dorado-gpu:2.0.1 -f Dockerfile.dorado-gpu .
+# ===========================================================================
+
+FROM ubuntu:22.04
+
+ARG DORADO_VERSION=2.0.1
+
+LABEL maintainer="Xiandong Meng"
+LABEL description="Dorado basecaller (GPU) for ONT FAST5 basecalling pipeline"
+LABEL dorado_version="${DORADO_VERSION}"
+
+# Install system dependencies
+# libhdf5-dev and zlib1g-dev are needed for POD5/FAST5 file access
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    wget \
+    curl \
+    tar \
+    ca-certificates \
+    libhdf5-dev \
+    zlib1g-dev \
+    libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Download and install Dorado from Oxford Nanopore CDN
+# The archive extracts to dorado-<version>-linux-x64/ with bin/ and lib/
+RUN wget -q "https://cdn.oxfordnanoportal.com/software/analysis/dorado-${DORADO_VERSION}-linux-x64.tar.gz" -O /tmp/dorado.tar.gz \
+    && tar -xzf /tmp/dorado.tar.gz -C /opt/ \
+    && ln -s /opt/dorado-${DORADO_VERSION}-linux-x64 /opt/dorado \
+    && ln -s /opt/dorado/bin/dorado /usr/local/bin/dorado \
+    && rm /tmp/dorado.tar.gz
+
+# Add Dorado lib/ to LD_LIBRARY_PATH so bundled CUDA/cuDNN libs are found
+ENV LD_LIBRARY_PATH="/opt/dorado/lib:${LD_LIBRARY_PATH}"
+
+# Verify installation
+RUN dorado --version
+
+WORKDIR /data

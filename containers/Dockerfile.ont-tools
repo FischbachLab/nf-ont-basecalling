@@ -1,0 +1,67 @@
+# ===========================================================================
+# ONT Tools Container
+# ===========================================================================
+# Python base + pod5 + ont_fast5_api + NanoPlot + samtools + MultiQC
+# Used by FAST5_TO_POD5, DEMUX, and QC processes.
+#
+# Build:
+#   docker build -t ont-tools -f Dockerfile.ont-tools .
+# ===========================================================================
+
+FROM python:3.11-slim
+
+LABEL maintainer="Xiandong Meng"
+LABEL description="ONT tools: pod5, ont_fast5_api, NanoPlot, samtools, MultiQC"
+
+# Install system dependencies
+# Includes build deps for samtools (libdeflate-dev, libncurses-dev, libbz2-dev,
+# liblzma-dev, libcurl4-openssl-dev) and runtime deps for Python packages
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    wget \
+    curl \
+    tar \
+    ca-certificates \
+    build-essential \
+    autoconf \
+    libhdf5-dev \
+    zlib1g-dev \
+    libbz2-dev \
+    liblzma-dev \
+    libcurl4-openssl-dev \
+    libssl-dev \
+    libdeflate-dev \
+    libncurses-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install samtools from source
+# NOTE: samtools release tags do NOT have a 'v' prefix (tag is "1.24", not "v1.24")
+ARG SAMTOOLS_VERSION=1.24
+RUN wget -q "https://github.com/samtools/samtools/releases/download/${SAMTOOLS_VERSION}/samtools-${SAMTOOLS_VERSION}.tar.bz2" -O /tmp/samtools.tar.bz2 \
+    && tar -xjf /tmp/samtools.tar.bz2 -C /tmp/ \
+    && cd /tmp/samtools-${SAMTOOLS_VERSION} \
+    && ./configure --prefix=/usr/local \
+    && make -j$(nproc) \
+    && make install \
+    && rm -rf /tmp/samtools*
+
+# Install Python packages
+# - pod5: FAST5<->POD5 conversion
+# - ont_fast5_api: single-to-multi FAST5 merging
+# - nanoplot: QC reports
+# - multiqc: report aggregation
+# - h5py: FAST5 inspection (dependency, but pin explicitly)
+RUN pip install --no-cache-dir \
+    "pod5>=0.3.28" \
+    "ont-fast5-api>=1.3.0" \
+    "nanoplot>=1.41.0" \
+    "multiqc>=1.14" \
+    "h5py>=3.8.0"
+
+# Verify installations
+RUN pod5 --version \
+    && single_to_multi_fast5 --help > /dev/null 2>&1 \
+    && NanoPlot --version \
+    && multiqc --version \
+    && samtools --version
+
+WORKDIR /data
